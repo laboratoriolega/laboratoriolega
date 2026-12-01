@@ -11,6 +11,7 @@ import { format } from "date-fns";
 import { compressImage } from "@/lib/compression";
 import Portal from "./Portal";
 import PatientInsuranceSelector from "./PatientInsuranceSelector";
+import { isAirTestName, isPabAnalysisName, normalizeAirTestName } from "@/lib/aires";
 
 const DEFAULT_PAB_OPTIONS = [
   "CURVAS PAB",
@@ -48,29 +49,43 @@ export default function EditAppointmentModal({ isOpen, onClose, ap, isAires, isP
     if (ap) {
       setAnalysisType(ap.analysis_type || "");
       setInsuranceValue(ap.health_insurance || "");
-      const airTestNames = ['SIBO', 'LACTOSA', 'FRUCTUOSA', 'SIBO C/LACTULON', 'AIRES', 'TEST DE AIRE'];
-      let list = [];
-      if (ap.analyses && ap.analyses.length > 0) {
-        list = ap.analyses.map((a: any) => ({ 
-            analysis_name: a.name || '', 
+      const rawList = (ap.analyses && ap.analyses.length > 0)
+        ? ap.analyses.map((a: any) => ({
+            analysis_name: a.name || '',
             aire_test_subtype: a.subtype || '',
-            is_aire: airTestNames.includes((a.name || '').toUpperCase()) || airTestNames.includes((a.subtype || '').toUpperCase())
-        }));
-      } else {
-        list = [{ 
-            analysis_name: ap.analysis_type || '', 
+          }))
+        : [{
+            analysis_name: ap.analysis_type || '',
             aire_test_subtype: ap.aire_test_type || '',
-            is_aire: true 
-        }];
-      }
-      if (list.length === 0) {
-        list = [{ analysis_name: ap.analysis_type || '', aire_test_subtype: ap.aire_test_type || '', is_aire: true }];
-      }
+          }];
+
+      const finalRaw = rawList.length > 0
+        ? rawList
+        : [{ analysis_name: ap.analysis_type || '', aire_test_subtype: ap.aire_test_type || '' }];
+
+      const hasKnownAire = finalRaw.some((item: any) =>
+        isAirTestName(item.analysis_name) || isAirTestName(item.aire_test_subtype)
+      );
+      const apAireNorm = normalizeAirTestName(ap.aire_test_type);
+
+      const list = finalRaw.map((item: any) => ({
+        ...item,
+        is_aire: Boolean(
+          isAirTestName(item.analysis_name) ||
+          isAirTestName(item.aire_test_subtype) ||
+          (isAires && !isPabAnalysisName(item.analysis_name) && (
+            Boolean(item.aire_test_subtype?.trim()) ||
+            (apAireNorm !== '' && normalizeAirTestName(item.analysis_name) === apAireNorm) ||
+            (!hasKnownAire && finalRaw.length === 1)
+          ))
+        ),
+      }));
+
       setAnalyses(list);
       setSelectedFiles([]); // Reset new files when opening a different appointment
       setIsRescheduling(false);
     }
-  }, [ap]);
+  }, [ap, isAires]);
 
   if (!isOpen || !ap) return null;
 
@@ -209,6 +224,7 @@ export default function EditAppointmentModal({ isOpen, onClose, ap, isAires, isP
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.8rem", overflowY: "auto" }}>
+          <input type="hidden" name="aire_context" value={isAires ? "true" : "false"} />
           <div>
             <label style={labelStyle}>Paciente (Informativo)</label>
             <p style={{ margin: 0, fontWeight: 700, fontSize: "1rem" }}>{ap.name}</p>
@@ -295,81 +311,84 @@ export default function EditAppointmentModal({ isOpen, onClose, ap, isAires, isP
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
               {(() => {
-                // If in Aires mode, separate visible and hidden analyses based on the initial flag
-                const visibleAnalyses = isAires 
-                  ? analyses.filter(a => a.is_aire !== false)
-                  : analyses;
-                
-                const hiddenAnalyses = isAires
-                  ? analyses.filter(a => a.is_aire === false)
-                  : [];
+                const visibleCount = isAires
+                  ? analyses.filter(a => a.is_aire !== false).length
+                  : analyses.length;
 
-                return (
-                  <>
-                    {/* Hidden inputs to preserve other studies when in Aires mode */}
-                    {hiddenAnalyses.map((a, idx) => (
-                      <div key={`hidden-${idx}`}>
-                        <input type="hidden" name="analysis_name" value={a.analysis_name} />
-                        <input type="hidden" name="aire_test_subtype" value={a.aire_test_subtype || ''} />
+                return analyses.map((ana, realIndex) => {
+                  // In Aires mode, keep non-aire studies in place as hidden inputs to preserve array order
+                  if (isAires && ana.is_aire === false) {
+                    return (
+                      <div key={`hidden-${realIndex}`}>
+                        <input type="hidden" name="analysis_name" value={ana.analysis_name} />
+                        <input type="hidden" name="aire_test_subtype" value={ana.aire_test_subtype || ''} />
                       </div>
-                    ))}
+                    );
+                  }
 
-                    {visibleAnalyses.map((ana, idx) => (
-                      <div key={idx} style={{ display: 'flex', gap: '0.5rem', animation: 'fadeIn 0.2s ease' }}>
-                        <div style={{ flex: 1 }}>
-                          {isPab ? (
-                            <select
-                              name="analysis_name"
-                              value={ana.analysis_name}
-                              onChange={(e) => {
-                                const newAnalyses = [...analyses];
-                                const realIndex = analyses.indexOf(ana);
-                                newAnalyses[realIndex].analysis_name = e.target.value;
-                                setAnalyses(newAnalyses);
-                              }}
-                              className="input-field"
-                              style={inputStyle}
-                              required
-                            >
-                              <option value="">Seleccionar...</option>
-                              {pabOptions.map(opt => (
-                                <option key={opt} value={opt}>{opt}</option>
-                              ))}
-                              {ana.analysis_name && !pabOptions.includes(ana.analysis_name) && (
-                                <option value={ana.analysis_name}>{ana.analysis_name}</option>
-                              )}
-                            </select>
-                          ) : (
-                            <TipoAnalisisInput
-                              name="analysis_name"
-                              defaultValue={ana.analysis_name}
-                              onChange={(e) => {
-                                const newAnalyses = [...analyses];
-                                const realIndex = analyses.indexOf(ana);
-                                newAnalyses[realIndex].analysis_name = e.target.value;
-                                setAnalyses(newAnalyses);
-                              }}
-                              placeholder="Ej: SIBO, Rutina..."
-                              className="input-field"
-                              style={inputStyle}
-                              required
-                            />
-                          )}
-                        </div>
-                        {(!isAires && visibleAnalyses.length > 1) && (
-                          <button 
-                            type="button" 
-                            onClick={() => setAnalyses(analyses.filter(item => item !== ana))}
-                            style={{ padding: '0.5rem', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
-                            title="Eliminar análisis"
+                  return (
+                    <div key={realIndex} style={{ display: 'flex', gap: '0.5rem', animation: 'fadeIn 0.2s ease' }}>
+                      <input type="hidden" name="aire_test_subtype" value={ana.aire_test_subtype || ''} />
+                      <div style={{ flex: 1 }}>
+                        {isPab ? (
+                          <select
+                            name="analysis_name"
+                            value={ana.analysis_name}
+                            onChange={(e) => {
+                              const newAnalyses = [...analyses];
+                              newAnalyses[realIndex] = { ...newAnalyses[realIndex], analysis_name: e.target.value };
+                              setAnalyses(newAnalyses);
+                            }}
+                            className="input-field"
+                            style={inputStyle}
+                            required
                           >
-                            <Trash2 size={14} />
-                          </button>
+                            <option value="">Seleccionar...</option>
+                            {pabOptions.map(opt => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                            {ana.analysis_name && !pabOptions.includes(ana.analysis_name) && (
+                              <option value={ana.analysis_name}>{ana.analysis_name}</option>
+                            )}
+                          </select>
+                        ) : (
+                          <TipoAnalisisInput
+                            name="analysis_name"
+                            defaultValue={ana.analysis_name}
+                            onChange={(e) => {
+                              const newVal = e.target.value;
+                              const newAnalyses = [...analyses];
+                              const current = newAnalyses[realIndex];
+                              const nextSubtype = (isAires || isAirTestName(newVal))
+                                ? newVal
+                                : (current.aire_test_subtype && !isAirTestName(newVal) ? '' : current.aire_test_subtype);
+                              newAnalyses[realIndex] = {
+                                ...current,
+                                analysis_name: newVal,
+                                aire_test_subtype: nextSubtype,
+                              };
+                              setAnalyses(newAnalyses);
+                            }}
+                            placeholder="Ej: SIBO, Rutina..."
+                            className="input-field"
+                            style={inputStyle}
+                            required
+                          />
                         )}
                       </div>
-                    ))}
-                  </>
-                );
+                      {(!isAires && visibleCount > 1) && (
+                        <button 
+                          type="button" 
+                          onClick={() => setAnalyses(analyses.filter((_, idx) => idx !== realIndex))}
+                          style={{ padding: '0.5rem', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
+                          title="Eliminar análisis"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                });
               })()}
             </div>
             <input type="hidden" name="analyses_count" value={analyses.length} />

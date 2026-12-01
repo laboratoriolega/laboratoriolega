@@ -6,19 +6,229 @@ import { logAction } from './audit';
 import { put } from '@vercel/blob';
 import { getSession } from '@/lib/auth';
 import { format } from 'date-fns';
+import {
+  AIR_TEST_NAMES,
+  isAirTestName,
+  isAireAppointment,
+  resolveAireTestTypeForSave,
+} from '@/lib/aires';
 
-export async function getTodayAppointments() {
+const ARG_TIMEZONE = 'America/Argentina/Buenos_Aires';
+
+function toArgentinaDateStr(dateInput: string): string {
+  const trimmed = (dateInput || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (isNaN(parsed.getTime())) return trimmed.split('T')[0];
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ARG_TIMEZONE }).format(parsed);
+}
+
+function isArgentinaThursday(dateInput: string): boolean {
+  const trimmed = (dateInput || '').trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T12:00:00-03:00`)
+    : new Date(trimmed);
+  if (isNaN(parsed.getTime())) return false;
+  return new Intl.DateTimeFormat('en-US', { timeZone: ARG_TIMEZONE, weekday: 'short' }).format(parsed) === 'Thu';
+}
+
+function isCurvaAnalysisName(n?: string | null): boolean {
+  if (!n) return false;
+  const u = n.toUpperCase().trim();
+  return u === 'CURVA' || u === 'CURVAS' || u === 'CURVA PAB' || u === 'CURVAS PAB' || u.startsWith('CURVAS PAB') || u.includes('CURVA');
+}
+
+async function assertAireDailyLimit(executor: any, appointmentDateInput: string, excludeId?: string) {
+  const targetDateStr = toArgentinaDateStr(appointmentDateInput);
+  const countRes = await executor.query(
+    `SELECT COUNT(*) FROM appointments a
+     WHERE DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') = $1::date
+       AND (a.status IS NULL OR a.status != 'CANCELADO')
+       AND COALESCE(a.is_domicilio, FALSE) = FALSE
+       AND ($3::uuid IS NULL OR a.id != $3::uuid)
+       AND (
+         UPPER(TRIM(COALESCE(a.analysis_type, ''))) = ANY($2::text[])
+         OR (
+           a.aire_test_type IS NOT NULL
+           AND TRIM(a.aire_test_type) != ''
+           AND UPPER(a.aire_test_type) NOT LIKE '%PAB%'
+           AND UPPER(a.aire_test_type) NOT LIKE '%CURVA%'
+         )
+         OR EXISTS (
+           SELECT 1 FROM appointment_analyses aa
+           WHERE aa.appointment_id = a.id
+             AND UPPER(TRIM(COALESCE(aa.analysis_name, ''))) = ANY($2::text[])
+         )
+       )`,
+    [targetDateStr, [...AIR_TEST_NAMES], excludeId || null]
+  );
+  if (parseInt(countRes.rows[0].count) >= 4) {
+    throw new Error("Límite excedido: Solo se permiten 4 turnos de pruebas de aire por día.");
+  }
+}
+
+async function assertThursdayCurvaLimit(executor: any, appointmentDateInput: string, excludeId?: string) {
+  if (!isArgentinaThursday(appointmentDateInput)) return;
+  const targetDateStr = toArgentinaDateStr(appointmentDateInput);
+  const countRes = await executor.query(
+    `SELECT COUNT(*) FROM appointments a
+     WHERE DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') = $1::date
+       AND ($2::uuid IS NULL OR a.id != $2::uuid)
+       AND (a.status IS NULL OR a.status != 'CANCELADO')
+       AND (
+         UPPER(a.analysis_type) LIKE '%CURVA%' OR UPPER(a.aire_test_type) LIKE '%CURVA%'
+         OR EXISTS (
+           SELECT 1 FROM appointment_analyses aa
+           WHERE aa.appointment_id = a.id AND (UPPER(aa.analysis_name) LIKE '%CURVA%' OR UPPER(aa.aire_test_subtype) LIKE '%CURVA%')
+         )
+       )`,
+    [targetDateStr, excludeId || null]
+  );
+  if (parseInt(countRes.rows[0].count) >= 3) {
+    throw new Error("Límite excedido: Solo se permiten 3 turnos de CURVA los días Jueves.");
+  }
+}
+
+function serializePendingAppointmentRow(row: any) {
+  return {
+    ...row,
+    appointment_date: row.appointment_date ? new Date(row.appointment_date).toISOString() : null,
+    birth_date: row.birth_date ? new Date(row.birth_date).toISOString() : null,
+    analyses: row.analyses || [],
+  };
+}
+
+export async function getTodayAppointments(dateInput?: string) {
   try {
+    const cleanDate = dateInput && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim()) ? dateInput.trim() : null;
     const res = await pool.query(`
-      SELECT a.id, a.appointment_date, a.analysis_type,
+      SELECT a.id, a.patient_id, a.appointment_date, a.status, a.analysis_type, a.aire_test_type,
+             a.observations, a.is_domicilio, a.is_ingreso, a.professional_name,
              p.name, p.dni, p.phone, p.birth_date, p.address, p.email,
-             COALESCE(NULLIF(a.health_insurance, ''), p.health_insurance) AS health_insurance
+             COALESCE(NULLIF(a.health_insurance, ''), p.health_insurance) AS health_insurance,
+             (
+               SELECT json_agg(json_build_object('id', aa.id, 'name', aa.analysis_name, 'subtype', aa.aire_test_subtype, 'status', aa.status))
+               FROM appointment_analyses aa
+               WHERE aa.appointment_id = a.id
+             ) as analyses
       FROM appointments a
       JOIN patients p ON a.patient_id = p.id
-      WHERE DATE(a.appointment_date) = CURRENT_DATE
-      ORDER BY a.appointment_date ASC
-    `);
-    return { data: res.rows, error: null };
+      WHERE DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') = COALESCE($1::date, (CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+        AND (a.status IS NULL OR a.status NOT IN ('CANCELADO', 'COMPLETADO'))
+        AND COALESCE(a.is_ingreso, FALSE) = FALSE
+      ORDER BY a.appointment_date ASC, a.created_at ASC
+    `, [cleanDate]);
+    return { data: res.rows.map(serializePendingAppointmentRow), error: null };
+  } catch (error: any) {
+    return { data: null, error: error.message };
+  }
+}
+
+export async function searchPendingAppointments(query: string) {
+  try {
+    const q = (query || '').trim();
+    if (q.length < 2) return { data: [], error: null };
+    const res = await pool.query(`
+      SELECT a.id, a.patient_id, a.appointment_date, a.status, a.analysis_type, a.aire_test_type,
+             a.observations, a.is_domicilio, a.is_ingreso, a.professional_name,
+             p.name, p.dni, p.phone, p.birth_date, p.address, p.email,
+             COALESCE(NULLIF(a.health_insurance, ''), p.health_insurance) AS health_insurance,
+             (
+               SELECT json_agg(json_build_object('id', aa.id, 'name', aa.analysis_name, 'subtype', aa.aire_test_subtype, 'status', aa.status))
+               FROM appointment_analyses aa
+               WHERE aa.appointment_id = a.id
+             ) as analyses
+      FROM appointments a
+      JOIN patients p ON a.patient_id = p.id
+      WHERE (a.status IS NULL OR a.status NOT IN ('CANCELADO', 'COMPLETADO'))
+        AND COALESCE(a.is_ingreso, FALSE) = FALSE
+        AND DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') >= ((CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires')::date - INTERVAL '45 days')
+        AND (
+          translate(p.name, 'ÁÉÍÓÚáéíóúÄËÏÖÜäëïöü', 'AEIOUaeiouAEIOUaeiou') ILIKE translate($1, 'ÁÉÍÓÚáéíóúÄËÏÖÜäëïöü', 'AEIOUaeiouAEIOUaeiou')
+          OR p.dni ILIKE $1
+          OR a.analysis_type ILIKE $1
+          OR a.aire_test_type ILIKE $1
+        )
+      ORDER BY
+        ABS(DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') - (CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires')::date) ASC,
+        a.appointment_date ASC
+      LIMIT 25
+    `, [`%${q}%`]);
+    return { data: res.rows.map(serializePendingAppointmentRow), error: null };
+  } catch (error: any) {
+    return { data: null, error: error.message };
+  }
+}
+
+export async function findPendingAppointmentsForPatient({
+  patientId,
+  dni,
+  name,
+  targetDate,
+}: {
+  patientId?: string | null;
+  dni?: string | null;
+  name?: string | null;
+  targetDate?: string | null;
+}) {
+  try {
+    const cleanPatientId = patientId?.trim() || null;
+    const cleanDni = (dni || '').trim();
+    const cleanName = (name || '').trim();
+    const cleanDate = targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate.trim())
+      ? targetDate.trim()
+      : toArgentinaDateStr(new Date().toISOString());
+
+    const isRealNumericDni = /^\d{6,}$/.test(cleanDni);
+
+    let wherePatientClause = '';
+    const params: any[] = [cleanDate];
+
+    if (cleanPatientId) {
+      params.push(cleanPatientId);
+      wherePatientClause = `a.patient_id = $${params.length}::uuid`;
+    } else if (isRealNumericDni) {
+      params.push(cleanDni);
+      const dniParamIdx = params.length;
+      if (cleanName.length >= 3) {
+        params.push(cleanName);
+        wherePatientClause = `(TRIM(p.dni) = $${dniParamIdx} OR UPPER(TRIM(p.name)) = UPPER(TRIM($${params.length})))`;
+      } else {
+        wherePatientClause = `TRIM(p.dni) = $${dniParamIdx}`;
+      }
+    } else if (cleanName.length >= 3) {
+      params.push(cleanName);
+      wherePatientClause = `UPPER(TRIM(p.name)) = UPPER(TRIM($${params.length}))`;
+    } else {
+      return { data: [], error: null };
+    }
+
+    const res = await pool.query(`
+      SELECT a.id, a.patient_id, a.appointment_date, a.status, a.analysis_type, a.aire_test_type,
+             a.observations, a.is_domicilio, a.is_ingreso, a.professional_name,
+             p.name, p.dni, p.phone, p.birth_date, p.address, p.email,
+             COALESCE(NULLIF(a.health_insurance, ''), p.health_insurance) AS health_insurance,
+             (DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') = $1::date) as is_same_day,
+             to_char(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD') as fecha_ar,
+             (
+               SELECT json_agg(json_build_object('id', aa.id, 'name', aa.analysis_name, 'subtype', aa.aire_test_subtype, 'status', aa.status))
+               FROM appointment_analyses aa
+               WHERE aa.appointment_id = a.id
+             ) as analyses
+      FROM appointments a
+      JOIN patients p ON a.patient_id = p.id
+      WHERE ${wherePatientClause}
+        AND (a.status IS NULL OR a.status NOT IN ('CANCELADO', 'COMPLETADO'))
+        AND COALESCE(a.is_ingreso, FALSE) = FALSE
+        AND DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') BETWEEN ($1::date - INTERVAL '30 days') AND ($1::date + INTERVAL '30 days')
+      ORDER BY
+        (DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') = $1::date) DESC,
+        ABS(DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') - $1::date) ASC,
+        a.appointment_date ASC
+      LIMIT 10
+    `, params);
+
+    return { data: res.rows.map(serializePendingAppointmentRow), error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
@@ -27,7 +237,7 @@ export async function getTodayAppointments() {
 export async function getAppointments() {
   try {
     const res = await pool.query(`
-      SELECT a.id, a.appointment_date, a.status, a.analysis_type, a.aire_test_type, a.observations, a.evolution_notes, a.is_domicilio, a.domicilio_address, a.google_maps_link,
+      SELECT a.id, a.patient_id, a.appointment_date, a.status, a.analysis_type, a.aire_test_type, a.observations, a.evolution_notes, a.is_domicilio, a.is_ingreso, a.domicilio_address, a.google_maps_link,
              a.report_id, a.result_date, a.coseguro, a.particular_price, a.payment_method, a.professional_name, a.checkbox_checked,
              (
                SELECT json_agg(json_build_object('id', ad.id, 'url', ad.document_url, 'filename', ad.filename, 'analysis_id', ad.analysis_id))
@@ -84,61 +294,38 @@ export async function createAppointment(formData: FormData) {
     const health_insurance = formData.get("health_insurance") as string;
     const appointment_date = formData.get("appointment_date") as string;
     const analysis_type = formData.get("analysis_type") as string;
-    const aire_test_type = formData.get("aire_test_type") as string;
+    const raw_aire_test_type = (formData.get("aire_test_type") as string) || '';
+    const isAireContext = formData.get("aire_context") === "true";
     const observations = formData.get("observations") as string;
     const is_domicilio = formData.get("is_domicilio") === "true";
     const domicilio_address = formData.get("domicilio_address") as string;
     const google_maps_link = domicilio_address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(domicilio_address)}` : null;
     const files = formData.getAll("document") as File[];
 
-    // Turn limit for 'Aires' (Max 4 per day) — applies to known names OR any custom type with aire_test_type set
-    const airTestNames = ['SIBO', 'LACTOSA', 'FRUCTUOSA', 'SIBO C/LACTULON', 'TEST DE AIRE', 'AIRES'];
-    const isAireAppointment = airTestNames.includes(analysis_type?.toUpperCase() || "") || (aire_test_type && aire_test_type.trim() !== '');
-    if (isAireAppointment) {
-      const targetDateStr = appointment_date.split('T')[0];
-      const countRes = await client.query(
-        `SELECT COUNT(*) FROM appointments 
-         WHERE DATE(appointment_date) = $1 
-         AND (status IS NULL OR status != 'CANCELADO')
-         AND (
-           UPPER(analysis_type) = ANY($2::text[]) OR
-           (aire_test_type IS NOT NULL AND aire_test_type != '')
-         )`,
-        [targetDateStr, airTestNames]
-      );
-      if (parseInt(countRes.rows[0].count) >= 4) {
-        throw new Error("Límite excedido: Solo se permiten 4 turnos de pruebas de aire por día.");
-      }
+    const analysisNames = formData.getAll("analysis_name") as string[];
+    const analysisSubtypes = formData.getAll("aire_test_subtype") as string[];
+
+    const aire_test_type = resolveAireTestTypeForSave({
+      analysisNames: analysisNames.length > 0 ? analysisNames : (analysis_type ? [analysis_type] : []),
+      analysisSubtypes: analysisSubtypes.length > 0 ? analysisSubtypes : (raw_aire_test_type ? [raw_aire_test_type] : []),
+      fallbackAnalysisType: analysis_type,
+      existingAireTestType: raw_aire_test_type || null,
+      forceAireContext: isAireContext,
+    });
+
+    // Turn limit for 'Aires' (Max 4 per day)
+    const isAireAppointmentBooking = !is_domicilio && (
+      Boolean(aire_test_type) ||
+      isAirTestName(analysis_type) ||
+      analysisNames.some(isAirTestName)
+    );
+    if (isAireAppointmentBooking) {
+      await assertAireDailyLimit(client, appointment_date);
     }
 
     // Turn limit for 'CURVA' (Max 3 on Thursdays)
-    const analysisNames = formData.getAll("analysis_name") as string[];
-    const analysisSubtypes = formData.getAll("aire_test_subtype") as string[];
-    const isCurvaAnalysis = (n?: string | null) => {
-      if (!n) return false;
-      const u = n.toUpperCase().trim();
-      return u === 'CURVA' || u === 'CURVAS' || u === 'CURVA PAB' || u === 'CURVAS PAB' || u.startsWith('CURVAS PAB') || u.includes('CURVA');
-    };
-    if (isCurvaAnalysis(analysis_type) || analysisNames.some(isCurvaAnalysis) || analysisSubtypes.some(isCurvaAnalysis)) {
-      const targetDate = new Date(appointment_date);
-      if (targetDate.getDay() === 4) { // Thursday
-        const targetDateStr = appointment_date.split('T')[0];
-        const countRes = await client.query(
-          `SELECT COUNT(*) FROM appointments a
-           WHERE DATE(a.appointment_date) = $1 AND (a.status IS NULL OR a.status != 'CANCELADO')
-           AND (
-             UPPER(a.analysis_type) LIKE '%CURVA%' OR UPPER(a.aire_test_type) LIKE '%CURVA%'
-             OR EXISTS (
-               SELECT 1 FROM appointment_analyses aa
-               WHERE aa.appointment_id = a.id AND (UPPER(aa.analysis_name) LIKE '%CURVA%' OR UPPER(aa.aire_test_subtype) LIKE '%CURVA%')
-             )
-           )`,
-          [targetDateStr]
-        );
-        if (parseInt(countRes.rows[0].count) >= 3) {
-          throw new Error("Límite excedido: Solo se permiten 3 turnos de CURVA los días Jueves.");
-        }
-      }
+    if (isCurvaAnalysisName(analysis_type) || analysisNames.some(isCurvaAnalysisName) || analysisSubtypes.some(isCurvaAnalysisName)) {
+      await assertThursdayCurvaLimit(client, appointment_date);
     }
 
     // Find or Create patient. 
@@ -226,6 +413,7 @@ export async function createAppointment(formData: FormData) {
     revalidatePath("/calendario");
     revalidatePath("/calendario-aire");
     revalidatePath("/calendario-pab");
+    revalidatePath("/calendario-domicilio");
     revalidatePath("/pacientes", "layout");
 
     return { success: true };
@@ -252,6 +440,10 @@ export async function updateEvolution(formData: FormData) {
     await logAction("UPDATE_EVOLUTION", { appointment_id: id, new_status: status });
 
     revalidatePath("/calendario");
+    revalidatePath("/calendario-aire");
+    revalidatePath("/calendario-pab");
+    revalidatePath("/calendario-domicilio");
+    revalidatePath("/ingresos");
     revalidatePath("/");
     revalidatePath("/pacientes", "layout");
     
@@ -267,11 +459,13 @@ export async function updateAppointment(formData: FormData) {
   try {
     await client.query('BEGIN');
     
-    const id = formData.get("id");
+    const id = formData.get("id") as string;
     const appointment_date = formData.get("appointment_date") as string;
     const analysisNamesRaw = formData.getAll("analysis_name") as string[];
+    const analysisSubtypes = formData.getAll("aire_test_subtype") as string[];
     const analysis_type = (formData.get("analysis_type") as string) || analysisNamesRaw[0] || null;
-    const aire_test_type = (formData.get("aire_test_type") as string) || (formData.getAll("aire_test_subtype") as string[])[0] || null;
+    const explicitAireType = (formData.get("aire_test_type") as string) || '';
+    const isAireContext = formData.get("aire_context") === "true";
     const health_insurance = formData.get("health_insurance") as string;
     const observations = formData.get("observations") as string;
     const is_domicilio = formData.get("is_domicilio") === "true";
@@ -280,47 +474,38 @@ export async function updateAppointment(formData: FormData) {
     const files = formData.getAll("document") as File[];
     const reschedule_reason = formData.get("reschedule_reason") as string;
 
+    const existingRes = await client.query(
+      "SELECT aire_test_type FROM appointments WHERE id = $1",
+      [id]
+    );
+    const existingAireTestType = existingRes.rows[0]?.aire_test_type || null;
+
+    const effectiveSubtypes = explicitAireType
+      ? [explicitAireType, ...analysisSubtypes.slice(1)]
+      : analysisSubtypes;
+
+    const aire_test_type = resolveAireTestTypeForSave({
+      analysisNames: analysisNamesRaw.length > 0 ? analysisNamesRaw : (analysis_type ? [analysis_type] : []),
+      analysisSubtypes: effectiveSubtypes,
+      fallbackAnalysisType: analysis_type,
+      existingAireTestType,
+      forceAireContext: isAireContext,
+    });
+
     // Check limit if changing type to an air test or changing date for an air test appointment
-    const airTestNames = ['SIBO', 'LACTOSA', 'FRUCTUOSA', 'SIBO C/LACTULON', 'TEST DE AIRE', 'AIRES'];
-    if (airTestNames.includes(analysis_type?.toUpperCase() || "")) {
-      const targetDateStr = appointment_date.split('T')[0];
-      const countRes = await client.query(
-        "SELECT COUNT(*) FROM appointments WHERE UPPER(analysis_type) = ANY($1::text[]) AND DATE(appointment_date) = $2 AND id != $3 AND (status IS NULL OR status != 'CANCELADO')",
-        [airTestNames, targetDateStr, id]
-      );
-      if (parseInt(countRes.rows[0].count) >= 4) {
-        throw new Error("Límite excedido: Solo se permiten 4 turnos de pruebas de aire por día.");
-      }
+    const isAireAppointmentUpdate = !is_domicilio && (
+      Boolean(aire_test_type) ||
+      isAirTestName(analysis_type) ||
+      analysisNamesRaw.some(isAirTestName)
+    );
+    if (isAireAppointmentUpdate) {
+      await assertAireDailyLimit(client, appointment_date, id);
     }
 
     // Turn limit for 'CURVA' (Max 3 on Thursdays)
     const analysisNames = analysisNamesRaw;
-    const analysisSubtypes = formData.getAll("aire_test_subtype") as string[];
-    const isCurvaAnalysisUpdate = (n?: string | null) => {
-      if (!n) return false;
-      const u = n.toUpperCase().trim();
-      return u === 'CURVA' || u === 'CURVAS' || u === 'CURVA PAB' || u === 'CURVAS PAB' || u.startsWith('CURVAS PAB') || u.includes('CURVA');
-    };
-    if (isCurvaAnalysisUpdate(analysis_type) || analysisNames.some(isCurvaAnalysisUpdate) || analysisSubtypes.some(isCurvaAnalysisUpdate)) {
-      const targetDate = new Date(appointment_date);
-      if (targetDate.getDay() === 4) { // Thursday
-        const targetDateStr = appointment_date.split('T')[0];
-        const countRes = await client.query(
-          `SELECT COUNT(*) FROM appointments a
-           WHERE DATE(a.appointment_date) = $1 AND a.id != $2 AND (a.status IS NULL OR a.status != 'CANCELADO')
-           AND (
-             UPPER(a.analysis_type) LIKE '%CURVA%' OR UPPER(a.aire_test_type) LIKE '%CURVA%'
-             OR EXISTS (
-               SELECT 1 FROM appointment_analyses aa
-               WHERE aa.appointment_id = a.id AND (UPPER(aa.analysis_name) LIKE '%CURVA%' OR UPPER(aa.aire_test_subtype) LIKE '%CURVA%')
-             )
-           )`,
-          [targetDateStr, id]
-        );
-        if (parseInt(countRes.rows[0].count) >= 3) {
-          throw new Error("Límite excedido: Solo se permiten 3 turnos de CURVA los días Jueves.");
-        }
-      }
+    if (isCurvaAnalysisName(analysis_type) || analysisNames.some(isCurvaAnalysisName) || analysisSubtypes.some(isCurvaAnalysisName)) {
+      await assertThursdayCurvaLimit(client, appointment_date, id);
     }
 
     const rescheduleText = reschedule_reason ? `\n[REPROGRAMACIÓN ${format(new Date(), "dd/MM")}] Motivo: ${reschedule_reason}` : '';
@@ -343,9 +528,12 @@ export async function updateAppointment(formData: FormData) {
       
       for (let i = 0; i < analysisNames.length; i++) {
         if (analysisNames[i]) {
+          const itemSubtype =
+            (analysisSubtypes[i] && analysisSubtypes[i].trim() !== '' ? analysisSubtypes[i].trim() : null) ||
+            ((isAirTestName(analysisNames[i]) || (isAireContext && analysisNames.length === 1)) ? aire_test_type : null);
           await client.query(
             "INSERT INTO appointment_analyses (appointment_id, analysis_name, aire_test_subtype) VALUES ($1, $2, $3)",
-            [id, analysisNames[i], analysisSubtypes[i] || null]
+            [id, analysisNames[i], itemSubtype]
           );
         }
       }
@@ -406,6 +594,7 @@ export async function updateAppointment(formData: FormData) {
     revalidatePath("/calendario-aire");
     revalidatePath("/calendario-pab");
     revalidatePath("/calendario-domicilio");
+    revalidatePath("/ingresos");
     revalidatePath("/pacientes", "layout");
 
     return { success: true };
@@ -425,52 +614,26 @@ export async function moveAppointment(appointmentId: string, newDate: string, re
 
     // Get current data for logging and logic
     const current = await pool.query(`
-      SELECT p.name, a.analysis_type, a.aire_test_type,
-             (SELECT COUNT(*) FROM appointment_analyses aa WHERE aa.appointment_id = a.id AND (UPPER(aa.analysis_name) IN ('CURVA', 'CURVAS', 'CURVA PAB', 'CURVAS PAB') OR UPPER(aa.aire_test_subtype) IN ('CURVA', 'CURVAS', 'CURVA PAB', 'CURVAS PAB'))) as is_curva
+      SELECT p.name, a.analysis_type, a.aire_test_type, a.is_domicilio,
+             (
+               SELECT json_agg(json_build_object('name', aa.analysis_name, 'subtype', aa.aire_test_subtype))
+               FROM appointment_analyses aa
+               WHERE aa.appointment_id = a.id
+             ) as analyses,
+             (SELECT COUNT(*) FROM appointment_analyses aa WHERE aa.appointment_id = a.id AND (UPPER(aa.analysis_name) LIKE '%CURVA%' OR UPPER(aa.aire_test_subtype) LIKE '%CURVA%')) as is_curva
       FROM appointments a JOIN patients p ON a.patient_id = p.id WHERE a.id = $1
     `, [appointmentId]);
     const apt = current.rows[0];
 
     // Check limit if moving an air test
-    const airTestNames = ['SIBO', 'LACTOSA', 'FRUCTUOSA', 'SIBO C/LACTULON', 'TEST DE AIRE', 'AIRES'];
-    if (airTestNames.includes(apt?.analysis_type?.toUpperCase() || "")) {
-      const targetDateStr = newDate.split('T')[0];
-      const countRes = await pool.query(
-        "SELECT COUNT(*) FROM appointments WHERE UPPER(analysis_type) = ANY($1::text[]) AND DATE(appointment_date) = $2 AND id != $3 AND (status IS NULL OR status != 'CANCELADO')",
-        [airTestNames, targetDateStr, appointmentId]
-      );
-      if (parseInt(countRes.rows[0].count) >= 4) {
-        throw new Error("Límite excedido: Solo se permiten 4 turnos de pruebas de aire por día.");
-      }
+    if (apt && isAireAppointment(apt)) {
+      await assertAireDailyLimit(pool, newDate, appointmentId);
     }
 
     // Turn limit for 'CURVA' (Max 3 on Thursdays)
-    const isCurvaName = (n?: string | null) => {
-      if (!n) return false;
-      const u = n.toUpperCase().trim();
-      return u === 'CURVA' || u === 'CURVAS' || u === 'CURVA PAB' || u === 'CURVAS PAB' || u.startsWith('CURVAS PAB') || u.includes('CURVA');
-    };
-    const isCurva = isCurvaName(apt?.analysis_type) || isCurvaName(apt?.aire_test_type) || apt?.is_curva > 0;
+    const isCurva = isCurvaAnalysisName(apt?.analysis_type) || isCurvaAnalysisName(apt?.aire_test_type) || (apt?.is_curva || 0) > 0;
     if (isCurva) {
-      const targetDate = new Date(newDate);
-      if (targetDate.getDay() === 4) { // Thursday
-        const targetDateStr = newDate.split('T')[0];
-        const countRes = await pool.query(
-          `SELECT COUNT(*) FROM appointments a
-           WHERE DATE(a.appointment_date) = $1 AND a.id != $2 AND (a.status IS NULL OR a.status != 'CANCELADO')
-           AND (
-             UPPER(a.analysis_type) LIKE '%CURVA%' OR UPPER(a.aire_test_type) LIKE '%CURVA%'
-             OR EXISTS (
-               SELECT 1 FROM appointment_analyses aa
-               WHERE aa.appointment_id = a.id AND (UPPER(aa.analysis_name) LIKE '%CURVA%' OR UPPER(aa.aire_test_subtype) LIKE '%CURVA%')
-             )
-           )`,
-          [targetDateStr, appointmentId]
-        );
-        if (parseInt(countRes.rows[0].count) >= 3) {
-          throw new Error("Límite excedido: Solo se permiten 3 turnos de CURVA los días Jueves.");
-        }
-      }
+      await assertThursdayCurvaLimit(pool, newDate, appointmentId);
     }
 
     await pool.query(
@@ -486,7 +649,10 @@ export async function moveAppointment(appointmentId: string, newDate: string, re
     });
 
     revalidatePath("/calendario");
+    revalidatePath("/calendario-aire");
     revalidatePath("/calendario-pab");
+    revalidatePath("/calendario-domicilio");
+    revalidatePath("/ingresos");
     revalidatePath("/");
     revalidatePath("/pacientes", "layout");
 
@@ -512,7 +678,10 @@ export async function deleteAppointment(id: string) {
     await logAction("DELETE_APPOINTMENT", { appointment_id: id, patient_name: name });
 
     revalidatePath("/calendario");
+    revalidatePath("/calendario-aire");
     revalidatePath("/calendario-pab");
+    revalidatePath("/calendario-domicilio");
+    revalidatePath("/ingresos");
     revalidatePath("/");
     revalidatePath("/turnos-lista");
     revalidatePath("/pacientes", "layout");
@@ -546,7 +715,9 @@ export async function updateAppointmentStatus(id: string, status: string, reason
     revalidatePath("/");
     revalidatePath("/calendario");
     revalidatePath("/calendario-aire");
+    revalidatePath("/calendario-pab");
     revalidatePath("/calendario-domicilio");
+    revalidatePath("/ingresos");
     revalidatePath("/pacientes", "layout");
 
     return { success: true };

@@ -9,6 +9,7 @@ import EditAppointmentModal from "./EditAppointmentModal";
 import MoveReasonModal from "./MoveReasonModal";
 import { Clock, ChevronLeft, ChevronRight, Edit2, MessageSquare, Ban } from "lucide-react";
 import BlockedDaysPanel from "./BlockedDaysPanel";
+import { isAireAppointment } from "@/lib/aires";
 
 type BlockedDay = { id: number; fecha: string; descripcion: string | null; created_by?: string | null };
 
@@ -35,13 +36,11 @@ export default function MonthClientView({
 
   if (!appointments) return null;
 
-  const airTestNames = ['SIBO', 'LACTOSA', 'FRUCTUOSA', 'SIBO C/LACTULON', 'AIRES', 'TEST DE AIRE'];
   const filteredAppointments = (appointments || []).filter(a =>
     a &&
     !a.is_domicilio &&
     !a.is_ingreso &&
-    !airTestNames.includes((a.analysis_type || '').toUpperCase()) &&
-    !(a.analyses && a.analyses.some((ana: any) => airTestNames.includes((ana.name || '').toUpperCase())))
+    !isAireAppointment(a)
   );
 
   const monthStart = startOfMonth(currentDate);

@@ -3,6 +3,20 @@
 import pool from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { format } from 'date-fns';
+import {
+  isAirTestName,
+  isAireAppointment,
+  normalizeAirTestName,
+  resolveAireTestTypeForSave,
+} from '@/lib/aires';
+
+function toArgDateStr(dateInput: string): string {
+  const trimmed = (dateInput || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (isNaN(parsed.getTime())) return trimmed.split('T')[0];
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(parsed);
+}
 
 export async function getIngresos(search?: string) {
   try {
@@ -36,13 +50,13 @@ export async function getIngresos(search?: string) {
       WHERE a.is_ingreso = TRUE 
          OR a.status = 'COMPLETADO' 
          OR a.status = 'CONFIRMAR ASISTENCIA'
-      ORDER BY a.appointment_date::date ASC,
+      ORDER BY (a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires')::date ASC,
         CASE
           WHEN a.report_id ~ '^[0-9]+$' THEN (a.report_id::INTEGER * 2)::FLOAT
           ELSE (
             SELECT COALESCE(MAX(b.report_id::INTEGER), 0) * 2 + 1
             FROM appointments b
-            WHERE b.appointment_date::date = a.appointment_date::date
+            WHERE (b.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires')::date = (a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
               AND b.report_id ~ '^[0-9]+$'
               AND b.created_at < a.created_at
           )::FLOAT
@@ -76,7 +90,10 @@ export async function createIngreso(formData: FormData) {
   try {
     await client.query('BEGIN');
     
-    const existingId = formData.get("id") as string;
+    const formExistingId = (formData.get("id") as string)?.trim() || "";
+    const skipAutoLink = formData.get("skip_auto_link") === "true";
+    const linkedFromSinTurno = formData.get("linked_from_sin_turno") === "true";
+    let existingId = formExistingId;
     const name = (formData.get("name") as string)?.toUpperCase().trim();
     const dni = formData.get("dni") as string;
     const phone = formData.get("phone") as string;
@@ -85,22 +102,23 @@ export async function createIngreso(formData: FormData) {
     const birth_date = formData.get("birth_date") as string;
     const health_insurance = formData.get("health_insurance") as string;
     
-    const appointment_date_raw = formData.get("appointment_date") as string;
-    // Append noon so pure date strings (YYYY-MM-DD) stay in the correct day regardless of DB timezone
+    const appointment_date_raw = (formData.get("appointment_date") as string)?.trim();
+    // Append noon with Argentina offset so pure date strings stay on the exact day in UTC and ART
     const appointment_date = appointment_date_raw?.length === 10
-      ? `${appointment_date_raw}T12:00:00`
+      ? `${appointment_date_raw}T12:00:00-03:00`
       : appointment_date_raw;
-    const analysisNames = formData.getAll("analysis_name") as string[];
-    const analysisSubtypes = formData.getAll("aire_test_subtype") as string[];
+    const rawAnalysisNames = formData.getAll("analysis_name") as string[];
+    const rawAnalysisSubtypes = formData.getAll("aire_test_subtype") as string[];
+    const pairedAnalyses = rawAnalysisNames
+      .map((n, i) => ({
+        name: (n || "").trim(),
+        subtype: (rawAnalysisSubtypes[i] || "").trim(),
+      }))
+      .filter(p => p.name !== "");
+    const analysisNames = pairedAnalyses.map(p => p.name);
+    const analysisSubtypes = pairedAnalyses.map(p => p.subtype);
     const analysis_type = analysisNames[0] || ""; // Legacy fallback
-    
-    // Determine if it should go to the Air Test calendar
-    const airTestNames = ['Test de aire', 'SIBO', 'LACTOSA', 'FRUCTUOSA', 'Aires'];
-    const airTestIndex = analysisNames.findIndex(name => airTestNames.includes(name));
-    let aire_test_type = null;
-    if (airTestIndex !== -1) {
-      aire_test_type = analysisSubtypes[airTestIndex] || analysisNames[airTestIndex];
-    }
+    const formExistingAireType = (formData.get("existing_aire_test_type") as string)?.trim() || null;
 
     const report_id = formData.get("report_id") as string;
     const result_date = formData.get("result_date") as string;
@@ -201,14 +219,76 @@ export async function createIngreso(formData: FormData) {
       }
     }
 
+    // Server-side safety net: if entered via SIN TURNO without an explicit id and not skipped,
+    // link to an existing open AGENDADO appointment for the same patient + same Argentina date + compatible study
+    let autoLinkedInServer = false;
+    if (!existingId && !skipAutoLink && patientId && appointment_date_raw) {
+      const targetArgDate = toArgDateStr(appointment_date_raw);
+      const pendingSameDayRes = await client.query(`
+        SELECT a.id, a.analysis_type, a.aire_test_type, a.is_domicilio,
+               (
+                 SELECT json_agg(json_build_object('name', aa.analysis_name, 'subtype', aa.aire_test_subtype))
+                 FROM appointment_analyses aa WHERE aa.appointment_id = a.id
+               ) as analyses
+        FROM appointments a
+        WHERE a.patient_id = $1
+          AND (a.status IS NULL OR a.status = 'AGENDADO')
+          AND COALESCE(a.is_ingreso, FALSE) = FALSE
+          AND DATE(a.appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires') = $2::date
+        ORDER BY a.created_at ASC
+      `, [patientId, targetArgDate]);
+
+      const incomingIsAire = analysisNames.some(isAirTestName) || Boolean(formExistingAireType);
+      const normIncomingSet = new Set(analysisNames.map(n => normalizeAirTestName(n)).filter(Boolean));
+
+      const matched = pendingSameDayRes.rows.find((row: any) => {
+        const rowIsAire = isAireAppointment(row);
+        if (incomingIsAire && rowIsAire) return true;
+        const rowNames = [
+          normalizeAirTestName(row.analysis_type),
+          ...(Array.isArray(row.analyses) ? row.analyses.map((aa: any) => normalizeAirTestName(aa?.name)) : []),
+        ].filter(Boolean);
+        return rowNames.some(rn => normIncomingSet.has(rn));
+      });
+
+      if (matched) {
+        existingId = matched.id;
+        autoLinkedInServer = true;
+      }
+    }
+
     let aptId;
+    let wasAlreadyIngreso = false;
+    let aire_test_type: string | null = null;
+
       if (existingId) {
         // Check if this is a new ingreso from a calendar appointment (is_ingreso=FALSE)
         // or editing an already-existing ingreso (is_ingreso=TRUE)
-        const existingAptInfo = await client.query("SELECT is_ingreso, status FROM appointments WHERE id = $1", [existingId]);
-        const wasAlreadyIngreso = existingAptInfo.rows[0]?.is_ingreso === true;
+        const existingAptInfo = await client.query(
+          `SELECT is_ingreso, status, aire_test_type,
+                  to_char(appointment_date AT TIME ZONE 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD') as fecha_ar
+           FROM appointments WHERE id = $1`,
+          [existingId]
+        );
+        wasAlreadyIngreso = existingAptInfo.rows[0]?.is_ingreso === true;
         const currentStatus = existingAptInfo.rows[0]?.status;
-        
+        const existingRowAireType = existingAptInfo.rows[0]?.aire_test_type || null;
+        const existingFechaAr = existingAptInfo.rows[0]?.fecha_ar || null;
+
+        aire_test_type = resolveAireTestTypeForSave({
+          analysisNames,
+          analysisSubtypes,
+          fallbackAnalysisType: analysis_type,
+          existingAireTestType: formExistingAireType || existingRowAireType,
+        });
+
+        // If the ingreso date matches the appointment's scheduled date and came as pure YYYY-MM-DD,
+        // keep the original timestamp so the scheduled hour is preserved on the calendar.
+        const dateToPersist = (
+          appointment_date_raw?.length === 10 &&
+          existingFechaAr === appointment_date_raw
+        ) ? null : appointment_date;
+
         // If it was already an ingreso, keep its status, unless it was 'CONFIRMAR ASISTENCIA', then make it 'COMPLETADO'
         const newStatus = (wasAlreadyIngreso && currentStatus && currentStatus !== 'CONFIRMAR ASISTENCIA') 
                           ? currentStatus 
@@ -222,18 +302,25 @@ export async function createIngreso(formData: FormData) {
             report_id = $5, result_date = NULLIF($6, '')::timestamp,
             coseguro = NULLIF($7, '')::numeric, particular_price = NULLIF($8, '')::numeric,
             payment_method = $9, professional_name = $10, is_ingreso = TRUE,
-            appointment_date = COALESCE(NULLIF($12, '')::timestamp, appointment_date),
+            appointment_date = COALESCE(NULLIF($12, '')::timestamptz, appointment_date),
             coseguro_agregado = $13, factura_instante = $14,
             coseguro_payment_method = NULLIF($15, ''), particular_payment_method = NULLIF($16, ''),
             payment_combined = $17,
             health_insurance = NULLIF($19, '')
            WHERE id = $11`,
-          [patientId, analysis_type, aire_test_type, observations, report_id, result_date, coseguro, particular_price, payment_method, professional_name, existingId, appointment_date, coseguro_agregado, factura_instante, coseguro_payment_method, particular_payment_method, payment_combined, newStatus, health_insurance]
+          [patientId, analysis_type, aire_test_type, observations, report_id, result_date, coseguro, particular_price, payment_method, professional_name, existingId, dateToPersist, coseguro_agregado, factura_instante, coseguro_payment_method, particular_payment_method, payment_combined, newStatus, health_insurance]
         );
         aptId = existingId;
         // Clean old analyses and insert new ones
         await client.query("DELETE FROM appointment_analyses WHERE appointment_id = $1", [aptId]);
       } else {
+        aire_test_type = resolveAireTestTypeForSave({
+          analysisNames,
+          analysisSubtypes,
+          fallbackAnalysisType: analysis_type,
+          existingAireTestType: formExistingAireType,
+        });
+
         // Insert Appointment as Ingreso — health_insurance is stored immutably on this row
         const aptRes = await client.query(
           `INSERT INTO appointments
@@ -265,21 +352,25 @@ export async function createIngreso(formData: FormData) {
     if (analysisNames.length > 0) {
       for (let i = 0; i < analysisNames.length; i++) {
         if (analysisNames[i]) {
+          const itemSubtype =
+            analysisSubtypes[i] ||
+            (isAirTestName(analysisNames[i]) ? normalizeAirTestName(analysisNames[i]) : null);
           await client.query(
             "INSERT INTO appointment_analyses (appointment_id, analysis_name, aire_test_subtype) VALUES ($1, $2, $3)",
-            [aptId, analysisNames[i], analysisSubtypes[i] || null]
+            [aptId, analysisNames[i], itemSubtype]
           );
         }
       }
     } else if (analysis_type) {
       await client.query(
         "INSERT INTO appointment_analyses (appointment_id, analysis_name, aire_test_subtype) VALUES ($1, $2, $3)",
-        [aptId, analysis_type, null]
+        [aptId, analysis_type, aire_test_type]
       );
     }
 
-    // Auto-create cobranza for non-cash payments on new ingresos
-    if (!existingId) {
+    // Auto-create cobranza for non-cash payments on new SIN TURNO ingresos (preserve existing CON TURNO / edit behavior)
+    const shouldCreateAutoBilling = !formExistingId || ((linkedFromSinTurno || autoLinkedInServer) && !wasAlreadyIngreso);
+    if (shouldCreateAutoBilling) {
       const isNonCash = (m: string): boolean => !!m && m !== '-' && m !== 'EFECTIVO';
       let hasNonCash: boolean;
       let cobranzaCoseguroMethod: string;
@@ -349,6 +440,7 @@ export async function createIngreso(formData: FormData) {
     revalidatePath("/");
     revalidatePath("/calendario-aire");
     revalidatePath("/calendario-pab");
+    revalidatePath("/calendario-domicilio");
     revalidatePath("/calendario");
     return { success: true };
   } catch (error: any) {
@@ -376,7 +468,11 @@ export async function deleteIngreso(id: string) {
     });
 
     revalidatePath("/ingresos");
+    revalidatePath("/");
+    revalidatePath("/calendario-aire");
     revalidatePath("/calendario-pab");
+    revalidatePath("/calendario-domicilio");
+    revalidatePath("/calendario");
     return { success: true };
   } catch (error: any) {
     return { error: error.message };
@@ -417,6 +513,9 @@ export async function updateIngresoField(id: string, field: string, value: any) 
     });
 
     revalidatePath("/ingresos");
+    revalidatePath("/calendario-aire");
+    revalidatePath("/calendario-pab");
+    revalidatePath("/calendario");
     return { success: true };
   } catch (error: any) {
     return { error: error.message };
@@ -484,6 +583,9 @@ export async function updateInternalNote(id: string, note: string) {
     );
 
     revalidatePath("/ingresos");
+    revalidatePath("/calendario-aire");
+    revalidatePath("/calendario-pab");
+    revalidatePath("/calendario");
     return { success: true };
   } catch (error: any) {
     console.error("Error in updateInternalNote:", error);
@@ -537,6 +639,9 @@ export async function markInternalNoteAsRead(noteId: number, appointmentId: stri
     });
 
     revalidatePath("/ingresos");
+    revalidatePath("/calendario-aire");
+    revalidatePath("/calendario-pab");
+    revalidatePath("/calendario");
     return { success: true };
   } catch (error: any) {
     console.error("Error in markInternalNoteAsRead:", error);
@@ -738,6 +843,9 @@ export async function updateBiochemicalNotice(appointmentId: string, value: stri
     });
 
     revalidatePath("/ingresos");
+    revalidatePath("/calendario-aire");
+    revalidatePath("/calendario-pab");
+    revalidatePath("/calendario");
     return { success: true };
   } catch (error: any) {
     console.error("Error updating biochemical notice:", error);

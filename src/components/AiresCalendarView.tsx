@@ -11,6 +11,7 @@ import AppointmentModal from "./AppointmentModal";
 import EditAppointmentModal from "./EditAppointmentModal";
 import EvolutionModal from "./EvolutionModal";
 import MoveReasonModal from "./MoveReasonModal";
+import { isAireAppointment, normalizeAirTestName, resolveAireTestType } from "@/lib/aires";
 
 type BlockedDay = { id: number; fecha: string; descripcion: string | null; created_by?: string | null };
 
@@ -47,49 +48,25 @@ export default function AiresCalendarView({
   let day = startDate;
   while (day <= endDate) { daysGrid.push(day); day = addDays(day, 1); }
 
-  const airTestNames = ['SIBO', 'LACTOSA', 'FRUCTUOSA', 'SIBO C/LACTULON', 'AIRES', 'TEST DE AIRE'];
-  const airesAppts = (appointments || []).filter(a =>
-    a &&
-    !a.is_domicilio &&
-    (
-      // Any appointment with aire_test_type set is an aire appointment (new or edited via Aire calendar)
-      (a.aire_test_type && a.aire_test_type.trim() !== '') ||
-      // Legacy: appointments whose analysis_type is one of the known air test names
-      airTestNames.includes((a.analysis_type || '').toUpperCase()) ||
-      // Analyses array fallback
-      (a.analyses && a.analyses.some((ana: any) => airTestNames.includes((ana.name || '').toUpperCase())))
-    )
-  );
+  const airesAppts = (appointments || []).filter(isAireAppointment);
 
   const currentMonthAppts = airesAppts.filter(a => a && a.appointment_date && isSameMonth(new Date(a.appointment_date), monthStart));
   const completedThisMonth = currentMonthAppts.filter(a => a?.status === 'COMPLETADO').length;
 
-  // Resolve the effective aire test type from multiple possible sources
-  const resolveTestType = (apt: any): string | undefined => {
-    if (apt.aire_test_type) return apt.aire_test_type;
-    // Fall back to analyses array subtype or name
-    if (apt.analyses && apt.analyses.length > 0) {
-      const airAnalysis = apt.analyses.find((a: any) => a.subtype || a.name);
-      if (airAnalysis) return airAnalysis.subtype || airAnalysis.name;
-    }
-    // Last resort: use analysis_type directly
-    return apt.analysis_type;
-  };
-
-  // Helper: get effective type for counting (case-insensitive)
-  const effectiveTypeUpper = (a: any) => (resolveTestType(a) || '').toUpperCase().trim();
+  // Helper: get effective type for counting (case-insensitive, unified SIBO C/LACTULON spacing)
+  const effectiveTypeUpper = (a: any) => normalizeAirTestName(resolveAireTestType(a));
 
   const siboTotal = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'SIBO').length;
   const siboCompleted = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'SIBO' && a?.status === 'COMPLETADO').length;
-  const siboLactulonTotal = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'SIBO C/LACTULON' || effectiveTypeUpper(a) === 'SIBO C/ LACTULON').length;
-  const siboLactulonCompleted = currentMonthAppts.filter(a => (effectiveTypeUpper(a) === 'SIBO C/LACTULON' || effectiveTypeUpper(a) === 'SIBO C/ LACTULON') && a?.status === 'COMPLETADO').length;
+  const siboLactulonTotal = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'SIBO C/LACTULON').length;
+  const siboLactulonCompleted = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'SIBO C/LACTULON' && a?.status === 'COMPLETADO').length;
   const lactosaTotal = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'LACTOSA').length;
   const lactosaCompleted = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'LACTOSA' && a?.status === 'COMPLETADO').length;
   const fructuosaTotal = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'FRUCTUOSA').length;
   const fructuosaCompleted = currentMonthAppts.filter(a => effectiveTypeUpper(a) === 'FRUCTUOSA' && a?.status === 'COMPLETADO').length;
 
-  // Compute dynamic types for types not in the 4 known ones
-  const knownTypes = ['SIBO', 'SIBO C/LACTULON', 'SIBO C/ LACTULON', 'LACTOSA', 'FRUCTUOSA'];
+  // Compute dynamic types for types not in the 4 known ones (e.g. SACAROSA or new types)
+  const knownTypes = ['SIBO', 'SIBO C/LACTULON', 'LACTOSA', 'FRUCTUOSA'];
   const dynamicTypesMap = new Map<string, { total: number; completed: number; color: string }>();
   currentMonthAppts.forEach(a => {
     const t = effectiveTypeUpper(a);
@@ -121,6 +98,8 @@ export default function AiresCalendarView({
       base = { ...base, border: '1px solid #EC4899', borderLeft: '5px solid #EC4899', background: status === 'COMPLETADO' ? 'rgba(236,72,153,0.1)' : 'rgba(236,72,153,0.05)' };
     } else if (t.includes('fructuosa')) {
       base = { ...base, border: '1px solid #F97316', borderLeft: '5px solid #F97316', background: status === 'COMPLETADO' ? 'rgba(249,115,22,0.1)' : 'rgba(249,115,22,0.05)' };
+    } else {
+      base = { ...base, border: '1px solid rgba(14,165,233,0.45)', borderLeft: '5px solid var(--primary)', background: status === 'COMPLETADO' ? 'rgba(14,165,233,0.1)' : 'rgba(14,165,233,0.05)' };
     }
     if (status === 'COMPLETADO') { base.border = '1px solid var(--success)'; base.borderLeft = '5px solid var(--success)'; }
     return base;
@@ -295,7 +274,7 @@ export default function AiresCalendarView({
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', overflowY: 'auto', flex: 1, maxHeight: '280px' }}>
                     {dayAppts.filter(Boolean).map(apt => {
-                      const effectiveType = resolveTestType(apt);
+                      const effectiveType = resolveAireTestType(apt);
                       return (
                       <div key={apt.id}
                         draggable={true}

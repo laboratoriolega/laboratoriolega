@@ -52,7 +52,7 @@ export default function AppointmentModal({
   const [loading, setLoading] = useState(false);
   const [selectedDocs, setSelectedDocs] = useState<File[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [analysisType, setAnalysisType] = useState("");
+  const [analysisType, setAnalysisType] = useState(initialData?.analysis_type || "");
   const formRef = useRef<HTMLFormElement>(null);
   const router = useRouter();
 
@@ -93,7 +93,7 @@ export default function AppointmentModal({
     if (isOpen) {
       setSelectedFiles([]);
       setSelectedDocs([]);
-      setAnalysisType("");
+      setAnalysisType(initialData?.analysis_type || "");
       setBlockedError(null);
       const calType = isAire ? 'aire' : (isPab ? 'pab' : (isDomicilio ? 'domicilio' : 'general'));
       getBlockedDays(calType).then(res => { if (res.data) setBlockedDays(res.data); });
@@ -281,6 +281,7 @@ export default function AppointmentModal({
 
           <form ref={formRef} className="modal-body" onSubmit={handleSubmit} encType="multipart/form-data" style={{ padding: "1rem 1.25rem", display: "flex", flexDirection: "column", gap: "0.75rem", overflowY: "auto" }}>
             <input type="hidden" name="is_domicilio" value={isDomicilio ? "true" : "false"} />
+            <input type="hidden" name="aire_context" value={isAire ? "true" : "false"} />
             {/* When booking an Aire appointment, mirror analysis_type to aire_test_type */}
             {isAire && <input type="hidden" name="aire_test_type" value={analysisType} />}
 

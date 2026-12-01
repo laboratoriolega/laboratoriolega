@@ -3,7 +3,7 @@ import MonthClientView from "@/components/MonthClientView";
 
 export const revalidate = 0;
 
-export default async function CalendarPage({ searchParams }: { searchParams: { date?: string } }) {
+export default async function CalendarPage() {
   await ensureBlockedDaysTable();
   const { data: appointments } = await getAppointments();
   const { data: blockedDays } = await getBlockedDays('general');
