@@ -6,6 +6,27 @@ import { format } from "date-fns";
 import { es } from 'date-fns/locale/es';
 import { Plus, Trash2, Save, X } from "lucide-react";
 
+const PENDIENTE_OPTIONS = [
+  "Autorizacion",
+  "Pedido Medico",
+  "Pago",
+  "Pedido Medico y Autorizacion",
+  "Otros",
+] as const;
+
+const PENDIENTE_BADGE_COLORS: Record<string, { background: string; color: string }> = {
+  "Pago": { background: "rgba(16, 185, 129, 0.1)", color: "var(--success)" },
+  "Otros": { background: "rgba(14, 165, 233, 0.1)", color: "var(--primary)" },
+  "Pedido Medico y Autorizacion": { background: "rgba(245, 158, 11, 0.12)", color: "#D97706" },
+};
+
+function getPendienteBadgeStyle(pendiente: string) {
+  return PENDIENTE_BADGE_COLORS[pendiente] || {
+    background: "rgba(239, 68, 68, 0.1)",
+    color: "var(--danger)",
+  };
+}
+
 export default function PendientesTable({ data }: { data: any[] }) {
   const [items, setItems] = useState(data);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -109,10 +130,10 @@ export default function PendientesTable({ data }: { data: any[] }) {
            </div>
            <div>
              <label style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Pendiente</label>
-             <select name="pendiente" className="input-field">
-               <option value="Autorizacion">Autorizacion</option>
-               <option value="Pedido Medico">Pedido Medico</option>
-               <option value="Pago">Pago</option>
+             <select name="pendiente" className="input-field" defaultValue={PENDIENTE_OPTIONS[0]}>
+               {PENDIENTE_OPTIONS.map((opt) => (
+                 <option key={opt} value={opt}>{opt}</option>
+               ))}
              </select>
            </div>
            <div>
@@ -166,15 +187,15 @@ export default function PendientesTable({ data }: { data: any[] }) {
                           defaultValue={item.pendiente} 
                           onChange={(e) => setEditValues({ ...editValues, pendiente: e.target.value })}
                         >
-                          <option value="Autorizacion">Autorizacion</option>
-                          <option value="Pedido Medico">Pedido Medico</option>
-                          <option value="Pago">Pago</option>
+                          {PENDIENTE_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
                         </select>
                       ) : (
                         <span style={{ 
                           padding: "0.25rem 0.6rem", borderRadius: "6px", fontSize: "0.8rem", fontWeight: 600,
-                          background: item.pendiente === 'Pago' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                          color: item.pendiente === 'Pago' ? 'var(--success)' : 'var(--danger)'
+                          display: "inline-block",
+                          ...getPendienteBadgeStyle(item.pendiente)
                         }}>
                           {item.pendiente}
                         </span>
