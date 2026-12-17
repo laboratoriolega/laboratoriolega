@@ -182,8 +182,7 @@ button {
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 100%;
-  max-width: 140px;
+  width: calc(100% - 1.3em);
   height: 2.5px;
   border-radius: 999px;
   background: linear-gradient(90deg, #dc2626 0%, #facc15 50%, #16a34a 100%);

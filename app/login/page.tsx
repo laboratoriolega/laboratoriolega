@@ -33,10 +33,10 @@ export default function LoginPage() {
       borderRadius: "20px", boxShadow: "var(--glass-shadow)",
       border: "1px solid var(--glass-border)"
     }}>
-      <div style={{ textAlign: "center", marginBottom: "2rem" }}>
-        <img src="/logoNavidad.png" alt="LEGA" className="logo-light" style={{ height: "64px", marginBottom: "1rem", objectFit: "contain" }} />
-        <img src="/logoBNavidad.png" alt="LEGA" className="logo-dark" style={{ height: "64px", marginBottom: "1rem", objectFit: "contain" }} />
-        <h1 className="navidad-module-title" style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--text-main)", justifyContent: "center" }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: "2rem" }}>
+        <img src="/logoNavidad.png" alt="LEGA" className="logo-light" style={{ height: "72px", marginBottom: "1rem", objectFit: "contain" }} />
+        <img src="/logoBNavidad.png" alt="LEGA" className="logo-dark" style={{ height: "72px", marginBottom: "1rem", objectFit: "contain" }} />
+        <h1 className="navidad-module-title" style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--text-main)", justifyContent: "center", marginBottom: "0.35rem" }}>
           <span className="navidad-title-text">Portal de Acceso</span>
         </h1>
         <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>Ingresa tus credenciales para continuar</p>
