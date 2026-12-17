@@ -7,6 +7,8 @@ import SidebarNav from "./SidebarNav";
 import ThemeToggle from "./ThemeToggle";
 import NotificationsBell from "./NotificationsBell";
 import { logoutAction } from "@/actions/auth";
+import WelcomePopup from "./WelcomePopup";
+import ncarbajalImg from "../../public/ncarbajal.jpeg";
 
 
 interface ShellLayoutProps {
@@ -22,6 +24,8 @@ export default function ShellLayout({ children, session, userData }: ShellLayout
   const isPortal = pathname?.startsWith('/resultado');
 
   const username = userData?.username?.toLowerCase() || session?.username?.toLowerCase() || '';
+  const popupId = username === 'ncarbajal' ? 'user_ncarbajal' : null;
+  const popupImage = username === 'ncarbajal' ? ncarbajalImg.src : null;
 
   if (isPortal) {
     return <>{children}</>;
@@ -34,6 +38,7 @@ export default function ShellLayout({ children, session, userData }: ShellLayout
 
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--bg-main)' }}>
+      {popupId && popupImage && <WelcomePopup id={popupId} imageUrl={popupImage} />}
 
       {/* Sidebar */}
       <aside className="glass-panel" style={{
@@ -130,7 +135,14 @@ export default function ShellLayout({ children, session, userData }: ShellLayout
             )}
           </div>
 
-          <form action={logoutAction}>
+          <form
+            action={logoutAction}
+            onSubmit={() => {
+              if (popupId) {
+                sessionStorage.removeItem(`hasSeenPopup_${popupId}`);
+              }
+            }}
+          >
             <button type="submit" title="Cerrar Sesión" style={{
               width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: isCollapsed ? '0' : '0.5rem',
               padding: '0.75rem', background: 'rgba(0,0,0,0.05)', color: 'var(--danger)',
