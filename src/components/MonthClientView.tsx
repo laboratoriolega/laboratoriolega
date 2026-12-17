@@ -60,7 +60,9 @@ export default function MonthClientView({
   return (
     <div className="glass-panel" style={{ flex: 1, padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem', minHeight: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <h3 style={{ fontSize: '1.5rem', fontWeight: 600 }}>Agenda del Mes</h3>
+        <h3 className="navidad-module-title" style={{ fontSize: '1.5rem', fontWeight: 600 }}>
+          <span className="navidad-title-text">Agenda del Mes</span>
+        </h3>
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             onClick={() => setShowBlockedPanel(!showBlockedPanel)}

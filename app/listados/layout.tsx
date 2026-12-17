@@ -7,7 +7,9 @@ export default async function ListadosLayout({ children }: { children: React.Rea
   return (
     <div style={{ padding: "1rem" }}>
       <header style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "2rem", fontWeight: 700, margin: 0 }}>Listados</h1>
+        <h1 className="navidad-module-title" style={{ fontSize: "2rem", fontWeight: 700, margin: 0 }}>
+          <span className="navidad-title-text">Listados</span>
+        </h1>
         <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>Gestión de pendientes, códigos y precios.</p>
       </header>
 

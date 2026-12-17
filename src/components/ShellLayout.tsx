@@ -8,6 +8,7 @@ import ThemeToggle from "./ThemeToggle";
 import NotificationsBell from "./NotificationsBell";
 import { logoutAction } from "@/actions/auth";
 import WelcomePopup from "./WelcomePopup";
+import NavidadGarlandBorder from "./NavidadGarlandBorder";
 import ncarbajalImg from "../../public/ncarbajal.jpeg";
 
 
@@ -41,59 +42,61 @@ export default function ShellLayout({ children, session, userData }: ShellLayout
       {popupId && popupImage && <WelcomePopup id={popupId} imageUrl={popupImage} />}
 
       {/* Sidebar */}
-      <aside className="glass-panel" style={{
-        width: isCollapsed ? '80px' : '22rem',
-        padding: isCollapsed ? '1.5rem 0.75rem' : '2.5rem 1.5rem',
-        margin: '1rem',
-        display: 'flex',
-        flexDirection: 'column',
-        flexShrink: 0,
-        overflowY: 'auto',
-        overflowX: 'hidden',
-        transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1), padding 0.3s ease',
-        position: 'relative'
-      }}>
-        {/* Toggle Button */}
-        <button 
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          style={{
-            position: 'absolute', top: '0.75rem', right: '0.75rem',
-            background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
-            borderRadius: '50%', width: '28px', height: '28px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            cursor: 'pointer', color: 'var(--primary)', zIndex: 100,
-            transition: 'all 0.3s ease',
-            boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-          }}
-          title={isCollapsed ? "Expandir menú" : "Colapsar menú"}
-        >
-          {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-        </button>
-
-        {/* Notifications Bell */}
-        <NotificationsBell userRole={userRole} />
-
-        {/* Logo Section */}
-        <div style={{ 
-          display: 'flex', alignItems: 'center', justifyContent: 'center', 
-          gap: '0.75rem', paddingBottom: '2rem', height: '80px', paddingTop: isCollapsed ? '1rem' : '0'
+      <div className="sidebar-navidad-wrapper">
+        <aside className="glass-panel" style={{
+          width: isCollapsed ? '80px' : '22rem',
+          height: '100%',
+          padding: isCollapsed ? '1.5rem 0.75rem' : '2.5rem 1.5rem',
+          margin: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          flexShrink: 0,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1), padding 0.3s ease',
+          position: 'relative'
         }}>
-          {!isCollapsed ? (
-            <div style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
-              <img src="/logo.png" alt="Logo" className="logo-light" style={{ width: '100%', maxWidth: '14rem', height: 'auto', maxHeight: '70px', objectFit: 'contain' }} />
-              <img src="/logoB.png" alt="Logo" className="logo-dark" style={{ width: '100%', maxWidth: '14rem', height: 'auto', maxHeight: '70px', objectFit: 'contain' }} />
-            </div>
-          ) : (
-            <img 
-              src="/logofavicon.png" 
-              alt="Logo" 
-              style={{ 
-                width: '45px', height: '45px', objectFit: 'contain',
-                filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))'
-              }} 
-            />
-          )}
-        </div>
+          {/* Toggle Button */}
+          <button 
+            onClick={() => setIsCollapsed(!isCollapsed)}
+            style={{
+              position: 'absolute', top: '0.75rem', right: '0.75rem',
+              background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
+              borderRadius: '50%', width: '28px', height: '28px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              cursor: 'pointer', color: 'var(--primary)', zIndex: 100,
+              transition: 'all 0.3s ease',
+              boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+            }}
+            title={isCollapsed ? "Expandir menú" : "Colapsar menú"}
+          >
+            {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          </button>
+
+          {/* Notifications Bell */}
+          <NotificationsBell userRole={userRole} />
+
+          {/* Logo Section */}
+          <div style={{ 
+            display: 'flex', alignItems: 'center', justifyContent: 'center', 
+            gap: '0.75rem', paddingBottom: '2rem', height: '80px', paddingTop: isCollapsed ? '1rem' : '0'
+          }}>
+            {!isCollapsed ? (
+              <div style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
+                <img src="/logoNavidad.png" alt="Logo" className="logo-light" style={{ width: '100%', maxWidth: '14rem', height: 'auto', maxHeight: '72px', objectFit: 'contain' }} />
+                <img src="/logoBNavidad.png" alt="Logo" className="logo-dark" style={{ width: '100%', maxWidth: '14rem', height: 'auto', maxHeight: '72px', objectFit: 'contain' }} />
+              </div>
+            ) : (
+              <img 
+                src="/logofaviconNavidad.png" 
+                alt="Logo" 
+                style={{ 
+                  width: '45px', height: '45px', objectFit: 'contain',
+                  filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))'
+                }} 
+              />
+            )}
+          </div>
 
         <div style={{ display: isCollapsed ? 'none' : 'block' }}>
            <ThemeToggle />
@@ -153,7 +156,9 @@ export default function ShellLayout({ children, session, userData }: ShellLayout
             </button>
           </form>
         </div>
-      </aside>
+        </aside>
+        <NavidadGarlandBorder isCollapsed={isCollapsed} />
+      </div>
 
       {/* Main Content */}
       <main style={{

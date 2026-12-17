@@ -29,7 +29,9 @@ export default async function PacientesPage({ searchParams }: { searchParams: Pr
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <header className="glass-panel" style={{ padding: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
         <div style={{ minWidth: '200px' }}>
-          <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.25rem' }}>Directorio de Pacientes</h2>
+          <h2 className="navidad-module-title" style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.25rem' }}>
+            <span className="navidad-title-text">Directorio de Pacientes</span>
+          </h2>
           <p style={{ color: 'var(--text-muted)' }}>Lista única de todos los pacientes en tu sistema.</p>
         </div>
       </header>

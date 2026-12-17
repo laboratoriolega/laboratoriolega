@@ -171,7 +171,9 @@ export default function PerfilPage() {
             <Camera size={18} />
           </button>
         </div>
-        <h2 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>{user?.full_name || 'Mi Perfil'}</h2>
+        <h2 className="navidad-module-title" style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-main)', margin: 0, justifyContent: 'center' }}>
+          <span className="navidad-title-text">{user?.full_name || 'Mi Perfil'}</span>
+        </h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '0.5rem' }}>@{user?.username}</p>
       </header>
 

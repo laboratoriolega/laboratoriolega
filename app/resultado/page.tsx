@@ -37,7 +37,7 @@ export default function ResultadoPortal() {
       <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem', background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)' }}>
         <div className="glass-panel" style={{ width: '100%', maxWidth: '420px', padding: '2.5rem 2rem', textAlign: 'center', animation: 'fadeIn 0.5s ease', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)' }}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '2.5rem' }}>
-            <img src="/logo.png" alt="LEGA" style={{ width: '150px', maxWidth: '85%', height: 'auto', marginBottom: '1.5rem' }} />
+            <img src="/logoNavidad.png" alt="LEGA" style={{ width: '150px', maxWidth: '85%', height: 'auto', marginBottom: '1.5rem', borderRadius: '10px' }} />
             <div style={{ padding: '0.4rem 1.25rem', background: 'rgba(14, 165, 233, 0.1)', color: 'var(--primary)', borderRadius: '100px', fontSize: '0.8rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', border: '1px solid rgba(14, 165, 233, 0.2)' }}>
               Portal de Pacientes
             </div>
@@ -132,7 +132,7 @@ export default function ResultadoPortal() {
       {/* Patient Header */}
       <nav style={{ background: 'white', padding: '0.75rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, zIndex: 100, boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <img src="/logo.png" alt="LEGA" style={{ height: '32px' }} />
+          <img src="/logoNavidad.png" alt="LEGA" style={{ height: '32px', borderRadius: '6px' }} />
           <div style={{ height: '20px', width: '1px', background: '#e2e8f0' }} />
           <div>
             <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#1e293b' }}>{data.patient.name}</h4>
@@ -481,7 +481,7 @@ export default function ResultadoPortal() {
       </main>
 
       <footer style={{ marginTop: '4rem', padding: '3rem 2rem', background: 'white', borderTop: '1px solid #e2e8f0', textAlign: 'center' }}>
-        <img src="/logo.png" alt="LEGA" style={{ height: '32px', opacity: 0.5, marginBottom: '1rem' }} />
+        <img src="/logoNavidad.png" alt="LEGA" style={{ height: '32px', opacity: 0.75, marginBottom: '1rem', borderRadius: '6px' }} />
         <p style={{ color: '#94a3b8', fontSize: '0.85rem', fontWeight: 600, marginBottom: '1rem' }}>© {new Date().getFullYear()} LEGA Laboratorio Bioquímico</p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '2rem', flexWrap: 'wrap' }}>
            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: '#64748b', fontWeight: 700 }}>

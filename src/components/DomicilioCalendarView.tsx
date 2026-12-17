@@ -56,8 +56,8 @@ export default function DomicilioCalendarView({
   return (
     <div className="glass-panel" style={{ flex: 1, padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem', minHeight: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <h3 style={{ fontSize: '1.5rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Car size={24} color="var(--primary)" /> Agenda Domicilios
+        <h3 className="navidad-module-title" style={{ fontSize: '1.5rem', fontWeight: 600 }}>
+          <Car size={24} color="var(--primary)" /> <span className="navidad-title-text">Agenda Domicilios</span>
         </h3>
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <button

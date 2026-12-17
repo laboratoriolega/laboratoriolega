@@ -9,7 +9,9 @@ export default async function ResumenMedicoPage() {
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <header className="glass-panel" style={{ padding: '2rem' }}>
-        <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.25rem' }}>Resumen Médico</h2>
+        <h2 className="navidad-module-title" style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.25rem' }}>
+          <span className="navidad-title-text">Resumen Médico</span>
+        </h2>
         <p style={{ color: 'var(--text-muted)' }}>Gestión de resultados, informes y avisos a pacientes.</p>
       </header>
       

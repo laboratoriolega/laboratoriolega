@@ -12,8 +12,8 @@ export const metadata: Metadata = {
   title: "LEGA Laboratorio | Sistema de Gestión",
   description: "Sistema profesional de gestión de turnos para laboratorios.", // v1.1.7 build
   icons: {
-    icon: "/logofavicon.png",
-    apple: "/logofavicon.png",
+    icon: "/logofaviconNavidad.png",
+    apple: "/logofaviconNavidad.png",
   },
   openGraph: {
     title: "LEGA Laboratorio | Sistema de Gestión",
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     siteName: "LEGA Laboratorio",
     images: [
       {
-        url: "/logo.png",
+        url: "/logoNavidad.png",
         width: 1200,
         height: 630,
         alt: "LEGA Laboratorio Logo",

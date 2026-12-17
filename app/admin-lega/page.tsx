@@ -27,7 +27,9 @@ export default async function AdminLegaPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <header className="glass-panel" style={{ padding: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
         <div>
-          <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.25rem' }}>Admin Lega</h2>
+          <h2 className="navidad-module-title" style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.25rem' }}>
+            <span className="navidad-title-text">Admin Lega</span>
+          </h2>
           <p style={{ color: 'var(--text-muted)' }}>Administración centralizada del sistema: usuarios, actividad y obras sociales.</p>
         </div>
         <CreateUserModal />

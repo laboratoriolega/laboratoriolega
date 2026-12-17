@@ -835,8 +835,8 @@ export default function PrestacionesDashboard({ initialSheets }: { initialSheets
       {/* Header */}
       <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h2 style={{ fontSize: '1.75rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.75rem', margin: 0 }}>
-            <PrestacionesIcon size={32} style={{ stroke: 'var(--primary)' }} /> Módulo de Prestaciones
+          <h2 className="navidad-module-title" style={{ fontSize: '1.75rem', fontWeight: 800, gap: '0.75rem', margin: 0 }}>
+            <PrestacionesIcon size={32} style={{ stroke: 'var(--primary)' }} /> <span className="navidad-title-text">Módulo de Prestaciones</span>
             <span style={{ fontSize: '0.7rem', opacity: 0.3, fontWeight: 400 }}>v3.7</span>
           </h2>
         </div>

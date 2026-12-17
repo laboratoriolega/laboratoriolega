@@ -62,7 +62,7 @@ export default function TotemPortal() {
       <div style={{ minHeight: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem', background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)', paddingBottom: activeInput ? '320px' : '1.5rem' }}>
         <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '2.5rem 2rem', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)' }}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '2.5rem' }}>
-            <img src="/logo.png" alt="LEGA" style={{ width: '150px', maxWidth: '85%', height: 'auto', marginBottom: '1.5rem' }} />
+            <img src="/logoNavidad.png" alt="LEGA" style={{ width: '150px', maxWidth: '85%', height: 'auto', marginBottom: '1.5rem', borderRadius: '10px' }} />
             <div style={{ padding: '0.4rem 1.25rem', background: 'rgba(14, 165, 233, 0.1)', color: '#0EA5E9', borderRadius: '100px', fontSize: '0.8rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', border: '1px solid rgba(14, 165, 233, 0.2)' }}>
               Tótem de Pacientes
             </div>
@@ -148,7 +148,7 @@ export default function TotemPortal() {
       {/* Header */}
       <nav style={{ background: 'white', padding: '0.75rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, zIndex: 100, boxShadow: '0 2px 4px rgba(0,0,0,0.04)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <img src="/logo.png" alt="LEGA" style={{ height: '32px' }} />
+          <img src="/logoNavidad.png" alt="LEGA" style={{ height: '32px', borderRadius: '6px' }} />
           <div style={{ height: '20px', width: '1px', background: '#e2e8f0' }} />
           <div>
             <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#1e293b' }}>{data.patient.name}</h4>

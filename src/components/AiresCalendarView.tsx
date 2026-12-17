@@ -118,8 +118,8 @@ export default function AiresCalendarView({
     <div className="glass-panel" style={{ flex: 1, padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem', minHeight: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
         <div style={{ minWidth: '200px' }}>
-          <h3 style={{ fontSize: '1.5rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Wind size={24} color="var(--primary)" /> Turnos de Aire
+          <h3 className="navidad-module-title" style={{ fontSize: '1.5rem', fontWeight: 600 }}>
+            <Wind size={24} color="var(--primary)" /> <span className="navidad-title-text">Turnos de Aire</span>
           </h3>
           <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>{currentMonthAppts.length} turnos este mes ({completedThisMonth} completados)</p>
         </div>

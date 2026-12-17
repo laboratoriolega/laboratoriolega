@@ -128,8 +128,10 @@ export default function IngresosPageClient({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem', padding: '1rem', minHeight: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
         <div>
-          <h1 style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
-            {view === 'table' ? 'Ingresos' : view === 'reports' ? 'Reporte Estadístico' : 'Reporte de Pacientes'}
+          <h1 className="navidad-module-title" style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
+            <span className="navidad-title-text">
+              {view === 'table' ? 'Ingresos' : view === 'reports' ? 'Reporte Estadístico' : 'Reporte de Pacientes'}
+            </span>
           </h1>
           <p style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
             {view === 'table'

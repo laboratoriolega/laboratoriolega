@@ -30,8 +30,8 @@ export default function MobileNav({ session, userData }: { session: any, userDat
         alignItems: 'center'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <img src="/logo.png" alt="LEGA" className="logo-light" style={{ height: '30px' }} />
-          <img src="/logoB.png" alt="LEGA" className="logo-dark" style={{ height: '30px' }} />
+          <img src="/logoNavidad.png" alt="LEGA" className="logo-light" style={{ height: '32px', objectFit: 'contain' }} />
+          <img src="/logoBNavidad.png" alt="LEGA" className="logo-dark" style={{ height: '32px', objectFit: 'contain' }} />
         </div>
         <button className="show-mobile" onClick={() => setIsOpen(true)} style={{ color: 'var(--text-main)', padding: '0.5rem' }}>
           <Menu size={24} />
@@ -70,8 +70,8 @@ export default function MobileNav({ session, userData }: { session: any, userDat
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-             <img src="/logo.png" alt="LEGA" className="logo-light" style={{ height: '24px' }} />
-             <img src="/logoB.png" alt="LEGA" className="logo-dark" style={{ height: '24px' }} />
+             <img src="/logoNavidad.png" alt="LEGA" className="logo-light" style={{ height: '28px', objectFit: 'contain' }} />
+             <img src="/logoBNavidad.png" alt="LEGA" className="logo-dark" style={{ height: '28px', objectFit: 'contain' }} />
           </div>
           <button onClick={() => setIsOpen(false)} style={{ color: 'var(--text-main)' }}>
             <X size={24} />
